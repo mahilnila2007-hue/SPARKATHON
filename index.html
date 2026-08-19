@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SPARKATHON – Attendance Register</title>
+  <meta name="description" content="Official attendance management system for SPARKATHON hackathon. Track team presence in real time." />
+  <link rel="stylesheet" href="style.css" />
+  <!-- Firebase compat SDK -->
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-analytics-compat.js"></script>
+  <!-- SheetJS for Excel read/write -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+</head>
+<body>
+
+  <!-- ===================== LOGIN SCREEN ===================== -->
+  <div id="login-screen" class="screen active">
+    <div class="login-wrapper">
+      <div class="login-card">
+        <div class="login-header">
+          <div class="logo-icon">&#9889;</div>
+          <h1>SPARKATHON</h1>
+          <p class="login-subtitle">Attendance Register System</p>
+        </div>
+        <form id="login-form" novalidate>
+          <div class="form-group">
+            <label for="login-username">Username</label>
+            <input type="text" id="login-username" placeholder="Enter username" autocomplete="username" required />
+          </div>
+          <div class="form-group">
+            <label for="login-password">Password</label>
+            <div class="password-wrapper">
+              <input type="password" id="login-password" placeholder="Enter password" autocomplete="current-password" required />
+              <button type="button" id="toggle-password" class="toggle-pwd" aria-label="Toggle password visibility">&#128065;</button>
+            </div>
+          </div>
+          <div id="login-error" class="alert alert-error hidden"></div>
+          <button type="submit" class="btn btn-primary btn-full" id="login-btn">Login</button>
+        </form>
+        <div class="login-hint">
+          <span class="hint-item" style="color:var(--clr-primary-dark);font-size:0.74rem;">(Requires Firebase Auth setup)</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== ADMIN DASHBOARD ===================== -->
+  <div id="admin-screen" class="screen">
+    <header class="topnav">
+      <div class="topnav-left">
+        <span class="nav-logo">&#9889; SPARKATHON</span>
+        <span class="nav-role-badge admin-badge">ADMIN</span>
+      </div>
+      <div class="topnav-right">
+        <span id="admin-username-display" class="nav-user"></span>
+        <button class="btn btn-outline-sm" id="admin-logout-btn">Logout</button>
+      </div>
+    </header>
+
+    <main class="dashboard-main">
+
+      <!-- Stats -->
+      <section class="stats-row" aria-label="Attendance Statistics">
+        <div class="stat-card">
+          <div class="stat-icon">&#127991;</div>
+          <div class="stat-info">
+            <span class="stat-value" id="admin-total">0</span>
+            <span class="stat-label">Total Teams</span>
+          </div>
+        </div>
+        <div class="stat-card present">
+          <div class="stat-icon">&#9989;</div>
+          <div class="stat-info">
+            <span class="stat-value" id="admin-present">0</span>
+            <span class="stat-label">Present</span>
+          </div>
+        </div>
+        <div class="stat-card absent">
+          <div class="stat-icon">&#10062;</div>
+          <div class="stat-info">
+            <span class="stat-value" id="admin-absent">0</span>
+            <span class="stat-label">Absent</span>
+          </div>
+        </div>
+        <div class="stat-card percentage">
+          <div class="stat-icon">&#128202;</div>
+          <div class="stat-info">
+            <span class="stat-value" id="admin-percent">0%</span>
+            <span class="stat-label">Attendance</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Progress Bar -->
+      <div class="progress-bar-wrap">
+        <div class="progress-bar-track">
+          <div class="progress-bar-fill" id="admin-progress-bar"></div>
+        </div>
+        <span class="progress-label" id="admin-progress-label">0% Present</span>
+      </div>
+
+      <!-- View Tabs -->
+      <div class="view-tabs" role="tablist" aria-label="Dashboard Views">
+        <button class="view-tab active" id="admin-tab-attendance" role="tab" aria-selected="true" data-view="attendance">
+          &#9745; Attendance
+        </button>
+        <button class="view-tab" id="admin-tab-checklist" role="tab" aria-selected="false" data-view="checklist">
+          &#9989; Team Checklist
+        </button>
+      </div>
+
+      <!-- ===== ATTENDANCE VIEW ===== -->
+      <div id="admin-attendance-view">
+        <div class="action-bar">
+          <div class="action-bar-left">
+            <button class="btn btn-primary" id="add-team-btn">+ Add Team</button>
+            <button class="btn btn-secondary" id="upload-csv-btn">&#8679; Upload Excel</button>
+            <button class="btn btn-outline" id="download-template-btn">&#8681; Excel Template</button>
+            <button class="btn btn-export" id="export-btn">&#128229; Export Excel</button>
+            <button class="btn btn-danger-outline" id="reset-attendance-btn">&#8635; Reset Attendance</button>
+          </div>
+          <div class="action-bar-right">
+            <input type="text" id="admin-search" class="search-input" placeholder="Search teams..." aria-label="Search teams" />
+            <div class="filter-group" role="group" aria-label="Filter attendance">
+              <button class="filter-btn active" data-filter="all" id="admin-filter-all">All</button>
+              <button class="filter-btn" data-filter="present" id="admin-filter-present">Present</button>
+              <button class="filter-btn" data-filter="absent" id="admin-filter-absent">Absent</button>
+            </div>
+          </div>
+        </div>
+
+        <input type="file" id="csv-file-input" accept=".xlsx,.xls" class="hidden" aria-label="Upload Excel file" />
+        <div id="admin-alert" class="alert hidden" role="alert"></div>
+
+        <section class="table-section">
+          <table id="admin-table" class="teams-table">
+            <thead>
+              <tr>
+                <th scope="col">Team No.</th>
+                <th scope="col">Team Name</th>
+                <th scope="col">
+                  <div class="th-check-wrap">
+                    <input type="checkbox" id="admin-select-all" class="attend-check" title="Select All / Deselect All" />
+                    <span>Attendance</span>
+                  </div>
+                </th>
+                <th scope="col" class="actions-col">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="admin-table-body"></tbody>
+          </table>
+          <div id="admin-empty-state" class="empty-state hidden">
+            <div class="empty-icon">&#128203;</div>
+            <p>No teams found. Add a team or upload an Excel file to get started.</p>
+          </div>
+        </section>
+      </div><!-- /admin-attendance-view -->
+
+      <!-- ===== CHECKLIST VIEW ===== -->
+      <div id="admin-checklist-view" class="hidden">
+        <div class="action-bar">
+          <div class="action-bar-left">
+            <button class="btn btn-primary" id="add-checklist-item-btn">+ Add Checklist Item</button>
+            <button class="btn btn-export" id="export-checklist-btn">&#128229; Export Checklist</button>
+          </div>
+          <div class="action-bar-right">
+            <input type="text" id="admin-checklist-search" class="search-input" placeholder="Search teams..." aria-label="Search teams in checklist" />
+          </div>
+        </div>
+
+        <div id="admin-checklist-alert" class="alert hidden" role="alert"></div>
+
+        <div id="admin-checklist-wrap" class="checklist-table-wrap">
+          <!-- Dynamic checklist table rendered by JS -->
+        </div>
+        <div id="admin-checklist-empty" class="empty-state hidden">
+          <div class="empty-icon">&#9989;</div>
+          <p>No checklist items yet. Click <strong>+ Add Checklist Item</strong> to create one (e.g. Lunch, Snack, Starter Kit).</p>
+        </div>
+        <div id="admin-no-teams-checklist" class="empty-state hidden">
+          <div class="empty-icon">&#127991;</div>
+          <p>No teams registered. Add teams in the Attendance tab first.</p>
+        </div>
+      </div><!-- /admin-checklist-view -->
+
+    </main>
+  </div><!-- /admin-screen -->
+
+  <!-- ===================== STAFF DASHBOARD ===================== -->
+  <div id="staff-screen" class="screen">
+    <header class="topnav">
+      <div class="topnav-left">
+        <span class="nav-logo">&#9889; SPARKATHON</span>
+        <span class="nav-role-badge staff-badge">STAFF</span>
+      </div>
+      <div class="topnav-right">
+        <span id="staff-username-display" class="nav-user"></span>
+        <button class="btn btn-outline-sm" id="staff-logout-btn">Logout</button>
+      </div>
+    </header>
+
+    <main class="dashboard-main">
+
+      <section class="stats-row" aria-label="Attendance Statistics">
+        <div class="stat-card">
+          <div class="stat-icon">&#127991;</div>
+          <div class="stat-info">
+            <span class="stat-value" id="staff-total">0</span>
+            <span class="stat-label">Total Teams</span>
+          </div>
+        </div>
+        <div class="stat-card present">
+          <div class="stat-icon">&#9989;</div>
+          <div class="stat-info">
+            <span class="stat-value" id="staff-present">0</span>
+            <span class="stat-label">Present</span>
+          </div>
+        </div>
+        <div class="stat-card absent">
+          <div class="stat-icon">&#10062;</div>
+          <div class="stat-info">
+            <span class="stat-value" id="staff-absent">0</span>
+            <span class="stat-label">Absent</span>
+          </div>
+        </div>
+        <div class="stat-card percentage">
+          <div class="stat-icon">&#128202;</div>
+          <div class="stat-info">
+            <span class="stat-value" id="staff-percent">0%</span>
+            <span class="stat-label">Attendance</span>
+          </div>
+        </div>
+      </section>
+
+      <div class="progress-bar-wrap">
+        <div class="progress-bar-track">
+          <div class="progress-bar-fill" id="staff-progress-bar"></div>
+        </div>
+        <span class="progress-label" id="staff-progress-label">0% Present</span>
+      </div>
+
+      <!-- View Tabs -->
+      <div class="view-tabs" role="tablist" aria-label="Dashboard Views">
+        <button class="view-tab active" id="staff-tab-attendance" role="tab" aria-selected="true" data-view="attendance">
+          &#9745; Attendance
+        </button>
+        <button class="view-tab" id="staff-tab-checklist" role="tab" aria-selected="false" data-view="checklist">
+          &#9989; Team Checklist
+        </button>
+      </div>
+
+      <!-- ===== STAFF ATTENDANCE VIEW ===== -->
+      <div id="staff-attendance-view">
+        <div class="action-bar">
+          <div class="action-bar-left">
+            <span class="staff-notice">Mark or uncheck team attendance below</span>
+          </div>
+          <div class="action-bar-right">
+            <input type="text" id="staff-search" class="search-input" placeholder="Search teams..." aria-label="Search teams" />
+            <div class="filter-group" role="group" aria-label="Filter attendance">
+              <button class="filter-btn active" data-filter="all" id="staff-filter-all">All</button>
+              <button class="filter-btn" data-filter="present" id="staff-filter-present">Present</button>
+              <button class="filter-btn" data-filter="absent" id="staff-filter-absent">Absent</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="staff-alert" class="alert hidden" role="alert"></div>
+
+        <section class="table-section">
+          <table id="staff-table" class="teams-table">
+            <thead>
+              <tr>
+                <th scope="col">Team No.</th>
+                <th scope="col">Team Name</th>
+                <th scope="col">
+                  <div class="th-check-wrap">
+                    <input type="checkbox" id="staff-select-all" class="attend-check" title="Select All / Deselect All" />
+                    <span>Attendance</span>
+                  </div>
+                </th>
+              </tr>
+            </thead>
+            <tbody id="staff-table-body"></tbody>
+          </table>
+          <div id="staff-empty-state" class="empty-state hidden">
+            <div class="empty-icon">&#128203;</div>
+            <p>No teams registered yet. Contact the administrator.</p>
+          </div>
+        </section>
+      </div><!-- /staff-attendance-view -->
+
+      <!-- ===== STAFF CHECKLIST VIEW ===== -->
+      <div id="staff-checklist-view" class="hidden">
+        <div class="action-bar">
+          <div class="action-bar-left">
+            <span class="staff-notice">Check off items for each team as they collect them</span>
+          </div>
+          <div class="action-bar-right">
+            <input type="text" id="staff-checklist-search" class="search-input" placeholder="Search teams..." aria-label="Search teams in checklist" />
+          </div>
+        </div>
+
+        <div id="staff-checklist-alert" class="alert hidden" role="alert"></div>
+
+        <div id="staff-checklist-wrap" class="checklist-table-wrap">
+          <!-- Dynamic checklist table rendered by JS -->
+        </div>
+        <div id="staff-checklist-empty" class="empty-state hidden">
+          <div class="empty-icon">&#9989;</div>
+          <p>No checklist items have been set up yet. Ask the admin to add items.</p>
+        </div>
+        <div id="staff-no-teams-checklist" class="empty-state hidden">
+          <div class="empty-icon">&#127991;</div>
+          <p>No teams registered. Contact the administrator.</p>
+        </div>
+      </div><!-- /staff-checklist-view -->
+
+    </main>
+  </div><!-- /staff-screen -->
+
+  <!-- ===================== MODAL: Add / Edit Team ===================== -->
+  <div id="team-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-title">Add Team</h2>
+        <button class="modal-close" id="modal-close-btn" aria-label="Close dialog">&#10005;</button>
+      </div>
+      <form id="team-form" novalidate>
+        <div class="form-group">
+          <label for="team-id-input">Team ID</label>
+          <input type="text" id="team-id-input" placeholder="e.g. T001" required />
+        </div>
+        <div class="form-group">
+          <label for="team-name-input">Team Name</label>
+          <input type="text" id="team-name-input" placeholder="e.g. Team Alpha" required />
+        </div>
+        <div id="team-form-error" class="alert alert-error hidden"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-outline" id="modal-cancel-btn">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="modal-save-btn">Add Team</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===================== MODAL: Add Checklist Item ===================== -->
+  <div id="checklist-item-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="cl-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="cl-modal-title">Add Checklist Item</h2>
+        <button class="modal-close" id="cl-modal-close" aria-label="Close dialog">&#10005;</button>
+      </div>
+      <p class="modal-desc">Add an item that all teams need to collect or complete (e.g. Lunch, Snack, Starter Kit).</p>
+      <form id="checklist-item-form" novalidate>
+        <div class="form-group">
+          <label for="cl-item-name">Item Name</label>
+          <input type="text" id="cl-item-name" placeholder="e.g. Lunch, Snack, Starter Kit" required />
+        </div>
+        <div id="cl-form-error" class="alert alert-error hidden"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-outline" id="cl-modal-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary">Add Item</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===================== MODAL: CSV/Excel Upload ===================== -->
+  <div id="csv-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="csv-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="csv-modal-title">Upload Teams Excel</h2>
+        <button class="modal-close" id="csv-modal-close" aria-label="Close dialog">&#10005;</button>
+      </div>
+      <div class="csv-upload-area" id="csv-drop-zone">
+        <div class="csv-drop-icon">&#128196;</div>
+        <p>Drag &amp; drop an <strong>.xlsx</strong> Excel file here, or</p>
+        <button type="button" class="btn btn-secondary" id="csv-browse-btn">Browse File</button>
+        <p class="csv-hint">Required columns: <code>Team ID</code> &amp; <code>Team Name</code> (first sheet)</p>
+      </div>
+      <div id="csv-preview" class="csv-preview hidden">
+        <h3>Preview</h3>
+        <div id="csv-preview-content"></div>
+      </div>
+      <div id="csv-modal-alert" class="alert hidden"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-outline" id="csv-modal-cancel">Cancel</button>
+        <button type="button" class="btn btn-primary hidden" id="csv-import-btn">Import Teams</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== CONFIRM DIALOG ===================== -->
+  <div id="confirm-dialog" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="modal-card confirm-card">
+      <div class="modal-header">
+        <h2 id="confirm-title">Confirm</h2>
+      </div>
+      <p id="confirm-message" class="confirm-message"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-outline" id="confirm-cancel">Cancel</button>
+        <button type="button" class="btn btn-danger" id="confirm-ok">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
